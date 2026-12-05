@@ -44,11 +44,11 @@ from tokenizer import tokenize
 #   is caught later, at evaluation.
 #
 #   ===== CHAPTER 11: assignment is the lowest-precedence expression form =====
-#   expression ::= logic_or [ "=" expression ]
+#   expression ::= logic_or [ ("=" | "+=" | "-=" | "*=" | "/=") expression ]
 #   Right-associative: the right-hand side is itself a full expression, so
-#   x = y = 1 parses as x = (y = 1), and x = y is legal wherever an
-#   expression is, including as a bare statement. The parser does not
-#   restrict what can appear to the left of "=" -- 1 = 2 and f() = 5 parse
+#   x = y = 1 parses as x = (y = 1), and x += y += 1 parses as
+#   x += (y += 1). The parser does not restrict what can appear to the left
+#   of an assignment operator -- 1 = 2 and f() = 5 parse
 #   without complaint, the same clean rule applying uniformly. Evaluation
 #   decides whether a target can actually be assigned to: only an
 #   identifier or an index/field chain not ending in a call.
@@ -405,16 +405,18 @@ def parse_logic_or(tokens):
 
 
 def parse_expression(tokens):
-    # ===== CHAPTER 11 =====
-    # expression ::= logic_or [ "=" expression ]
-    # Assignment is the lowest-precedence operator, and right-associative:
-    # the right-hand side is parsed by calling parse_expression again, so
-    # x = y = 1 parses as x = (y = 1), the same nesting a reader would draw.
-    # Operator aliases were normalized by the tokenizer, not by these helpers.
+    # Assignment is the lowest-precedence operator and right-associative:
+    # the right-hand side is parsed by calling parse_expression again.
+    # Compound operators stay explicit in the AST for the evaluator.
     left, tokens = parse_logic_or(tokens)
-    if tokens[0]["tag"] == "=":
+    operator = tokens[0]["tag"]
+    if operator in ("=", "+=", "-=", "*=", "/="):
         right, tokens = parse_expression(tokens[1:])
-        return {"tag": "assign", "target": left, "expression": right}, tokens
+        assignment = {"tag": "assign", "target": left, "expression": right}
+        if operator != "=":
+            assignment["operator"] = operator
+        return assignment, tokens
+
     return left, tokens
 
 

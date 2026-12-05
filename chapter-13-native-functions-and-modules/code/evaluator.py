@@ -33,6 +33,26 @@ def is_object(value):
     return type(value) in (dict, ModuleEnvironment)
 
 
+def apply_arithmetic(operator, left, right):
+    # Python treats bool as an integer; Vertex keeps truth values distinct.
+    if type(left) is bool or type(right) is bool:
+        raise TypeError("Arithmetic does not accept boolean operands")
+    if left is None or right is None or is_function(left) or is_function(right):
+        raise TypeError("Arithmetic does not accept null or function operands")
+    # Lists only support + with another list; + creates a fresh list.
+    if type(left) is list or type(right) is list:
+        if operator != "+" or type(left) is not list or type(right) is not list:
+            raise TypeError("Lists only support + with another list")
+        return left + right
+    if operator == "+":
+        return left + right
+    if operator == "-":
+        return left - right
+    if operator == "*":
+        return left * right
+    return left / right
+
+
 SOURCE_PATH = ContextVar("vertex_source_path", default=None)
 IMPORT_STACK = ContextVar("vertex_import_stack", default=())
 
@@ -764,6 +784,16 @@ def evaluate(ast, environment):
         return value, None
 
     if ast["tag"] == "assign":
+        compound_operator = ast.get("operator")
+        binary_operator = {
+            "+=": "+",
+            "-=": "-",
+            "*=": "*",
+            "/=": "/",
+        }.get(compound_operator)
+        if compound_operator is not None and binary_operator is None:
+            raise ValueError(f"Unknown assignment operator: {compound_operator}")
+
         # ===== CHAPTER 9 =====
         # The target's own subexpressions, if it has any, are resolved before
         # the right-hand value. For an identifier target that resolves
@@ -810,9 +840,20 @@ def evaluate(ast, environment):
             destination = base
         else:
             raise ValueError(f"Cannot assign to a {target['tag']} expression")
+        if binary_operator is not None:
+            if target["tag"] == "identifier":
+                # Ordinary assignment creates a local binding, but its RHS
+                # reads the nearest existing binding. Match that behavior.
+                old_value, status = evaluate(target, environment)
+                if status is not None:
+                    return old_value, status
+            else:
+                old_value = destination[key]
         value, status = evaluate(ast["expression"], environment)
         if status is not None:
             return value, status
+        if binary_operator is not None:
+            value = apply_arithmetic(binary_operator, old_value, value)
         destination[key] = value
         # An assignment evaluates to the value it assigned, not None, so
         # chained assignment (x = y = 1) and an assignment used anywhere an
@@ -870,27 +911,7 @@ def evaluate(ast, environment):
         right, status = evaluate(ast["right"], environment)
         if status is not None:
             return right, status
-        # Python treats bool as an integer; Vertex keeps truth values distinct.
-        if type(left) is bool or type(right) is bool:
-            raise TypeError("Arithmetic does not accept boolean operands")
-        # ===== CHAPTER 11 =====
-        if left is None or right is None or is_function(left) or is_function(right):
-            raise TypeError("Arithmetic does not accept null or function operands")
-        # ===== CHAPTER 9: + concatenates two lists into a new list =====
-        # Python's own + already builds a fresh list rather than sharing
-        # either operand's identity, which is exactly the copy behavior
-        # concatenation needs. No other operator accepts a list operand.
-        if type(left) is list or type(right) is list:
-            if ast["tag"] != "+" or type(left) is not list or type(right) is not list:
-                raise TypeError("Lists only support + with another list")
-            return left + right, None
-        if ast["tag"] == "+":
-            return left + right, None
-        if ast["tag"] == "-":
-            return left - right, None
-        if ast["tag"] == "*":
-            return left * right, None
-        return left / right, None
+        return apply_arithmetic(ast["tag"], left, right), None
 
     if ast["tag"] == "print":
         result, status = evaluate(ast["expression"], environment)

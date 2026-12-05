@@ -24,6 +24,12 @@ patterns = [
     (r">=", ">="),
     (r"<", "<"),
     (r">", ">"),
+    # project additions
+    (r"\+=", "+="),
+    (r"-=", "-="),
+    (r"\*=", "*="),
+    (r"/=", "/="),
+
     (r"\+", "+"),
     (r"\-", "-"),
     (r"\/", "/"),
@@ -249,9 +255,10 @@ def test_string_escapes():
 
 def test_operators():
     print("test tokenize operators")
-    tokens = tokenize("+ - * / ( ) = ;")
+    tokens = tokenize("+ - * / ( ) = += -= *= /= ;")
     tags = [token["tag"] for token in tokens]
-    assert tags == ["+", "-", "*", "/", "(", ")", "=", ";", None]
+    assert tags == ["+", "-", "*", "/", "(", ")", "=", "+=", "-=", "*=",
+                    "/=", ";", None]
 
 
 def test_keywords():
